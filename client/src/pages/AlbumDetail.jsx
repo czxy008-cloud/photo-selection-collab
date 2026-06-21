@@ -14,21 +14,31 @@ function AlbumDetail() {
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [totalPhotos, setTotalPhotos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef(null);
-  const [isPublicView] = useState(false);
 
   useEffect(() => {
     loadAlbum();
+    return () => {
+      setPhotos([]);
+      setSelectedPhotos([]);
+      setPage(1);
+      setHasMore(true);
+    };
   }, [id]);
 
   const loadAlbum = async () => {
     try {
-      const response = await albumAPI.getById(id);
+      setLoading(true);
+      const response = await albumAPI.getById(id, 1, 50);
       setAlbum(response.data);
       setPhotos(response.data.photos || []);
+      setTotalPhotos(response.data.pagination?.total || 0);
+      setPage(1);
+      setHasMore(response.data.pagination ? response.data.pages > 1 : (response.data.photos?.length >= 50));
     } catch (error) {
       console.error('Failed to load album:', error);
     } finally {
@@ -40,16 +50,13 @@ function AlbumDetail() {
     if (!album) return;
     try {
       const nextPage = page + 1;
-      const response = await albumAPI.getPhotos(
-        album.accessCode,
-        album.password,
-        nextPage
-      );
+      const response = await albumAPI.getPhotographerPhotos(id, nextPage, 50);
       const newPhotos = response.data.photos;
-      if (newPhotos.length === 0) {
+      if (newPhotos.length === 0 || photos.length + newPhotos.length >= totalPhotos) {
         setHasMore(false);
-      } else {
-        setPhotos([...photos, ...newPhotos]);
+      }
+      if (newPhotos.length > 0) {
+        setPhotos((prev) => [...prev, ...newPhotos]);
         setPage(nextPage);
       }
     } catch (error) {
@@ -66,6 +73,7 @@ function AlbumDetail() {
       }
     } catch (error) {
       console.error('Failed to update status:', error);
+      alert('更新失败：' + (error.response?.data?.message || error.message));
     }
   };
 
@@ -85,14 +93,15 @@ function AlbumDetail() {
       setSelectedPhotos([]);
     } catch (error) {
       console.error('Failed to batch update:', error);
+      alert('批量更新失败：' + (error.response?.data?.message || error.message));
     }
   };
 
   const handleSelectionChange = (photoId, checked) => {
     if (checked) {
-      setSelectedPhotos([...selectedPhotos, photoId]);
+      setSelectedPhotos((prev) => [...prev, photoId]);
     } else {
-      setSelectedPhotos(selectedPhotos.filter((id) => id !== photoId));
+      setSelectedPhotos((prev) => prev.filter((pid) => pid !== photoId));
     }
   };
 
@@ -116,6 +125,7 @@ function AlbumDetail() {
     const files = Array.from(e.target.files);
     if (files.length === 0) return;
     await uploadFiles(files);
+    e.target.value = '';
   };
 
   const handleDrop = async (e) => {
@@ -136,8 +146,8 @@ function AlbumDetail() {
       files.forEach((file) => formData.append('photos', file));
 
       const response = await albumAPI.uploadPhotos(id, formData);
-      setPhotos([...response.data.photos, ...photos]);
-      loadAlbum();
+      setPhotos((prev) => [...response.data.photos, ...prev]);
+      setTotalPhotos((prev) => prev + response.data.photos.length);
     } catch (error) {
       console.error('Upload failed:', error);
       alert('上传失败，请重试');
@@ -169,7 +179,7 @@ function AlbumDetail() {
     : photos.filter((p) => p.status === filter);
 
   const stats = {
-    total: photos.length,
+    total: totalPhotos,
     selected: photos.filter((p) => p.status === 'selected').length,
     rejected: photos.filter((p) => p.status === 'rejected').length,
     needsEditing: photos.filter((p) => p.status === 'needs-editing').length,
@@ -341,7 +351,7 @@ function AlbumDetail() {
         next={loadMorePhotos}
         hasMore={hasMore}
         loader={<div className="loading-more">加载更多...</div>}
-        endMessage={<div className="end-message">已经到底啦～</div>}
+        endMessage={<div className="end-message">已经到底啦～ 共 {stats.total} 张照片</div>}
         scrollThreshold={0.8}
       >
         <PhotoGrid
@@ -363,6 +373,7 @@ function AlbumDetail() {
           onNavigate={setViewerPhoto}
           onStatusChange={handleStatusChange}
           clientName={album.clientName}
+          albumPassword={undefined}
         />
       )}
     </div>

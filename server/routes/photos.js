@@ -7,6 +7,36 @@ const { protect } = require('../middleware/auth');
 
 const router = express.Router();
 
+const verifyAlbumAccessForPhoto = async (photo, req) => {
+  const album = await Album.findById(photo.album);
+  if (!album) {
+    return { allowed: false, status: 404, message: 'Album not found' };
+  }
+
+  if (album.expiryDate && new Date() > album.expiryDate) {
+    return { allowed: false, status: 403, message: 'Album has expired' };
+  }
+
+  if (req.user) {
+    if (album.photographer.toString() === req.user._id.toString()) {
+      return { allowed: true, album };
+    }
+  }
+
+  const password = req.body.albumPassword || req.headers['x-album-password'];
+  if (album.password) {
+    if (!password) {
+      return { allowed: false, status: 401, message: 'Album password required' };
+    }
+    const isMatch = await album.comparePassword(password);
+    if (!isMatch) {
+      return { allowed: false, status: 401, message: 'Invalid album password' };
+    }
+  }
+
+  return { allowed: true, album };
+};
+
 router.put('/:id/status', async (req, res) => {
   try {
     const { status } = req.body;
@@ -21,9 +51,13 @@ router.put('/:id/status', async (req, res) => {
       return res.status(404).json({ message: 'Photo not found' });
     }
 
+    const access = await verifyAlbumAccessForPhoto(photo, req);
+    if (!access.allowed) {
+      return res.status(access.status).json({ message: access.message });
+    }
+
     photo.status = status;
     await photo.save();
-
     await photo.populate('comments');
 
     res.json(photo);
@@ -34,7 +68,7 @@ router.put('/:id/status', async (req, res) => {
 
 router.put('/batch-status', async (req, res) => {
   try {
-    const { photoIds, status } = req.body;
+    const { photoIds, status, albumPassword } = req.body;
     const validStatuses = ['unselected', 'selected', 'rejected', 'needs-editing'];
 
     if (!validStatuses.includes(status)) {
@@ -45,8 +79,25 @@ router.put('/batch-status', async (req, res) => {
       return res.status(400).json({ message: 'photoIds must be a non-empty array' });
     }
 
+    const samplePhoto = await Photo.findById(photoIds[0]);
+    if (!samplePhoto) {
+      return res.status(404).json({ message: 'Photo not found' });
+    }
+
+    const access = await verifyAlbumAccessForPhoto(samplePhoto, req);
+    if (!access.allowed) {
+      return res.status(access.status).json({ message: access.message });
+    }
+
+    const albumId = samplePhoto.album;
+    const allPhotos = await Photo.find({ _id: { $in: photoIds }, album: albumId });
+
+    if (allPhotos.length !== photoIds.length) {
+      return res.status(400).json({ message: 'Some photos do not belong to the same album' });
+    }
+
     const result = await Photo.updateMany(
-      { _id: { $in: photoIds } },
+      { _id: { $in: photoIds }, album: albumId },
       { $set: { status } }
     );
 
@@ -85,16 +136,14 @@ router.delete('/:id', protect, async (req, res) => {
       return res.status(404).json({ message: 'Photo not found' });
     }
 
-    if (photo.album.photographer.toString() !== req.user._id.toString()) {
+    if (!photo.album || photo.album.photographer.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Not authorized' });
     }
 
     await Comment.deleteMany({ photo: photo._id });
-
     await Album.findByIdAndUpdate(photo.album._id, {
       $pull: { photos: photo._id },
     });
-
     await photo.remove();
 
     res.json({ message: 'Photo deleted successfully' });

@@ -22,7 +22,12 @@ export const authAPI = {
 
 export const albumAPI = {
   getAll: () => api.get('/albums'),
-  getById: (id) => api.get(`/albums/${id}`),
+  getById: (id, page = 1, limit = 50) =>
+    api.get(`/albums/${id}`, { params: { page, limit } }),
+  getPhotographerPhotos: (albumId, page = 1, limit = 50) =>
+    api.get(`/albums/${albumId}/photographer-photos`, {
+      params: { page, limit },
+    }),
   create: (data) => api.post('/albums', data),
   delete: (id) => api.delete(`/albums/${id}`),
   access: (accessCode, password) =>
@@ -40,10 +45,17 @@ export const albumAPI = {
 };
 
 export const photoAPI = {
-  updateStatus: (id, status) =>
-    api.put(`/photos/${id}/status`, { status }),
-  batchUpdateStatus: (photoIds, status) =>
-    api.put('/photos/batch-status', { photoIds, status }),
+  updateStatus: (id, status, albumPassword) =>
+    api.put(`/photos/${id}/status`, {
+      status,
+      albumPassword: albumPassword || undefined,
+    }),
+  batchUpdateStatus: (photoIds, status, albumPassword) =>
+    api.put('/photos/batch-status', {
+      photoIds,
+      status,
+      albumPassword: albumPassword || undefined,
+    }),
   getById: (id) => api.get(`/photos/${id}`),
   delete: (id) => api.delete(`/photos/${id}`),
 };

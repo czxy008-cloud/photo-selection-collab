@@ -9,18 +9,27 @@ function AlbumViewer() {
   const { accessCode } = useParams();
   const [album, setAlbum] = useState(null);
   const [photos, setPhotos] = useState([]);
+  const [selectedPhotos, setSelectedPhotos] = useState([]);
   const [viewerPhoto, setViewerPhoto] = useState(null);
   const [filter, setFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [totalPhotos, setTotalPhotos] = useState(0);
   const [loading, setLoading] = useState(true);
   const [requiresPassword, setRequiresPassword] = useState(false);
-  const [password, setPassword] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [savedPassword, setSavedPassword] = useState('');
   const [error, setError] = useState('');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
 
   useEffect(() => {
-    accessAlbum();
+    accessAlbum(savedPassword || passwordInput);
+    return () => {
+      setPhotos([]);
+      setSelectedPhotos([]);
+      setPage(1);
+      setHasMore(true);
+    };
   }, [accessCode]);
 
   const accessAlbum = async (pwd = '') => {
@@ -30,8 +39,14 @@ function AlbumViewer() {
       const response = await albumAPI.access(accessCode, pwd);
       setAlbum(response.data);
       setPhotos(response.data.photos || []);
+      setTotalPhotos(response.data.pagination?.total || 0);
+      setPage(1);
+      setHasMore(response.data.pagination ? response.data.pagination.pages > 1 : (response.data.photos?.length >= 50));
       setIsAuthenticated(true);
       setRequiresPassword(false);
+      if (pwd) {
+        setSavedPassword(pwd);
+      }
     } catch (error) {
       if (error.response?.data?.requiresPassword) {
         setRequiresPassword(true);
@@ -45,7 +60,7 @@ function AlbumViewer() {
 
   const handlePasswordSubmit = (e) => {
     e.preventDefault();
-    accessAlbum(password);
+    accessAlbum(passwordInput);
   };
 
   const loadMorePhotos = async () => {
@@ -54,30 +69,74 @@ function AlbumViewer() {
       const nextPage = page + 1;
       const response = await albumAPI.getPhotos(
         accessCode,
-        password,
-        nextPage
+        savedPassword,
+        nextPage,
+        50
       );
       const newPhotos = response.data.photos;
-      if (newPhotos.length === 0) {
+      if (newPhotos.length === 0 || photos.length + newPhotos.length >= totalPhotos) {
         setHasMore(false);
-      } else {
-        setPhotos([...photos, ...newPhotos]);
+      }
+      if (newPhotos.length > 0) {
+        setPhotos((prev) => [...prev, ...newPhotos]);
         setPage(nextPage);
       }
     } catch (error) {
       console.error('Failed to load more photos:', error);
+      setError('加载更多失败：' + (error.response?.data?.message || error.message));
     }
   };
 
   const handleStatusChange = async (photoId, status) => {
     try {
-      const response = await photoAPI.updateStatus(photoId, status);
-      setPhotos(photos.map((p) => (p._id === photoId ? response.data : p)));
+      const response = await photoAPI.updateStatus(photoId, status, savedPassword);
+      setPhotos((prev) => prev.map((p) => (p._id === photoId ? response.data : p)));
       if (viewerPhoto && viewerPhoto._id === photoId) {
         setViewerPhoto(response.data);
       }
     } catch (error) {
       console.error('Failed to update status:', error);
+      alert('更新失败：' + (error.response?.data?.message || error.message));
+    }
+  };
+
+  const handleBatchStatus = async (status) => {
+    if (selectedPhotos.length === 0) {
+      alert('请先选择照片');
+      return;
+    }
+    try {
+      const response = await photoAPI.batchUpdateStatus(selectedPhotos, status, savedPassword);
+      setPhotos((prev) =>
+        prev.map((p) => {
+          const updated = response.data.photos.find((up) => up._id === p._id);
+          return updated || p;
+        })
+      );
+      setSelectedPhotos([]);
+    } catch (error) {
+      console.error('Failed to batch update:', error);
+      alert('批量更新失败：' + (error.response?.data?.message || error.message));
+    }
+  };
+
+  const handleSelectionChange = (photoId, checked) => {
+    if (checked) {
+      setSelectedPhotos((prev) => [...prev, photoId]);
+    } else {
+      setSelectedPhotos((prev) => prev.filter((pid) => pid !== photoId));
+    }
+  };
+
+  const handleSelectAll = () => {
+    const filteredPhotos = filter === 'all'
+      ? photos
+      : photos.filter((p) => p.status === filter);
+
+    if (selectedPhotos.length === filteredPhotos.length) {
+      setSelectedPhotos([]);
+    } else {
+      setSelectedPhotos(filteredPhotos.map((p) => p._id));
     }
   };
 
@@ -104,8 +163,8 @@ function AlbumViewer() {
                 type="password"
                 className="form-input"
                 placeholder="请输入密码"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
                 autoFocus
               />
             </div>
@@ -133,7 +192,7 @@ function AlbumViewer() {
   }
 
   const stats = {
-    total: photos.length,
+    total: totalPhotos,
     selected: photos.filter((p) => p.status === 'selected').length,
     rejected: photos.filter((p) => p.status === 'rejected').length,
     needsEditing: photos.filter((p) => p.status === 'needs-editing').length,
@@ -189,7 +248,7 @@ function AlbumViewer() {
 
       <div style={{ marginBottom: '16px', padding: '16px', backgroundColor: '#1a1a2e', borderRadius: '8px', border: '1px solid #2a2a3e' }}>
         <p style={{ color: '#a0a0a0', fontSize: '0.9rem' }}>
-          💡 <strong>操作提示：</strong>鼠标悬停在照片上可快速标记；点击照片可查看大图并添加评论；点击图片任意位置添加带位置的评论。
+          💡 <strong>操作提示：</strong>勾选照片后可批量操作；鼠标悬停在照片上可快速标记；点击照片可查看大图并添加评论。
         </p>
       </div>
 
@@ -227,6 +286,47 @@ function AlbumViewer() {
         </button>
       </div>
 
+      {selectedPhotos.length > 0 && (
+        <div className="batch-toolbar">
+          <div>
+            已选择 <strong>{selectedPhotos.length}</strong> 张照片
+            <button
+              className="btn btn-sm btn-secondary"
+              style={{ marginLeft: '12px' }}
+              onClick={handleSelectAll}
+            >
+              {selectedPhotos.length === filteredPhotos.length ? '取消全选' : '全选'}
+            </button>
+          </div>
+          <div className="batch-toolbar-actions">
+            <button
+              className="btn btn-sm btn-success"
+              onClick={() => handleBatchStatus('selected')}
+            >
+              批量选中
+            </button>
+            <button
+              className="btn btn-sm btn-danger"
+              onClick={() => handleBatchStatus('rejected')}
+            >
+              批量淘汰
+            </button>
+            <button
+              className="btn btn-sm btn-warning"
+              onClick={() => handleBatchStatus('needs-editing')}
+            >
+              批量需修图
+            </button>
+            <button
+              className="btn btn-sm btn-secondary"
+              onClick={() => handleBatchStatus('unselected')}
+            >
+              取消标记
+            </button>
+          </div>
+        </div>
+      )}
+
       <InfiniteScroll
         dataLength={photos.length}
         next={loadMorePhotos}
@@ -238,9 +338,11 @@ function AlbumViewer() {
         <PhotoGrid
           photos={photos}
           filter={filter}
+          selectedIds={selectedPhotos}
+          onSelectionChange={handleSelectionChange}
           onPhotoClick={setViewerPhoto}
           onStatusChange={handleStatusChange}
-          showCheckbox={false}
+          showCheckbox={true}
         />
       </InfiniteScroll>
 
@@ -252,6 +354,7 @@ function AlbumViewer() {
           onNavigate={setViewerPhoto}
           onStatusChange={handleStatusChange}
           clientName={album.clientName}
+          albumPassword={savedPassword}
         />
       )}
     </div>

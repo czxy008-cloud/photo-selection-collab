@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import LazyImage from './LazyImage.jsx';
 import { commentAPI } from '../services/api.js';
 
-function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clientName }) {
+function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clientName, albumPassword }) {
   const [comments, setComments] = useState(photo?.comments || []);
   const [newComment, setNewComment] = useState('');
   const [isEditingRequest, setIsEditingRequest] = useState(false);
@@ -21,6 +21,7 @@ function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clien
     const rect = imageRef.current.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width;
     const y = (e.clientY - rect.top) / rect.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
     setClickPosition({ x, y });
   };
 
@@ -36,6 +37,7 @@ function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clien
         position: clickPosition,
         isEditingRequest,
         authorRole: 'client',
+        albumPassword: albumPassword || undefined,
       });
 
       setComments(response.data.photo.comments);
@@ -48,6 +50,7 @@ function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clien
       }
     } catch (error) {
       console.error('Failed to add comment:', error);
+      alert('添加评论失败：' + (error.response?.data?.message || error.message));
     }
   };
 
@@ -121,6 +124,7 @@ function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clien
                 src={`/${photo.previewPath}`}
                 alt={photo.originalFilename}
                 style={{ display: 'block' }}
+                draggable={false}
               />
 
               {comments.map((comment, index) => (

@@ -38,7 +38,8 @@ function AlbumDetail() {
       setPhotos(response.data.photos || []);
       setTotalPhotos(response.data.pagination?.total || 0);
       setPage(1);
-      setHasMore(response.data.pagination ? response.data.pages > 1 : (response.data.photos?.length >= 50));
+      const pag = response.data.pagination;
+      setHasMore(pag ? pag.page < pag.pages : (response.data.photos?.length >= 50));
     } catch (error) {
       console.error('Failed to load album:', error);
     } finally {
@@ -52,11 +53,17 @@ function AlbumDetail() {
       const nextPage = page + 1;
       const response = await albumAPI.getPhotographerPhotos(id, nextPage, 50);
       const newPhotos = response.data.photos;
-      if (newPhotos.length === 0 || photos.length + newPhotos.length >= totalPhotos) {
-        setHasMore(false);
-      }
+      const pag = response.data.pagination;
+      setPhotos((prev) => {
+        const combined = [...prev, ...newPhotos];
+        if (pag) {
+          setHasMore(pag.page < pag.pages && combined.length < pag.total);
+        } else {
+          setHasMore(newPhotos.length > 0 && combined.length < totalPhotos);
+        }
+        return combined;
+      });
       if (newPhotos.length > 0) {
-        setPhotos((prev) => [...prev, ...newPhotos]);
         setPage(nextPage);
       }
     } catch (error) {

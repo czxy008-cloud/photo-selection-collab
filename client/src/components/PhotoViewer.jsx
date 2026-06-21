@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import LazyImage from './LazyImage.jsx';
 import { commentAPI } from '../services/api.js';
 
-function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clientName, albumPassword }) {
+function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clientName, albumPassword, albumAccessCode }) {
   const [comments, setComments] = useState(photo?.comments || []);
   const [newComment, setNewComment] = useState('');
   const [isEditingRequest, setIsEditingRequest] = useState(false);
@@ -38,7 +38,8 @@ function PhotoViewer({ photo, photos, onClose, onNavigate, onStatusChange, clien
         isEditingRequest,
         authorRole: 'client',
         albumPassword: albumPassword || undefined,
-      });
+        albumAccessCode: albumAccessCode || undefined,
+      }, albumAccessCode, albumPassword);
 
       setComments(response.data.photo.comments);
       setNewComment('');

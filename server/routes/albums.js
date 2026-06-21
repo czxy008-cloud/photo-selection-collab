@@ -164,7 +164,7 @@ router.delete('/:id', protect, async (req, res) => {
     }
 
     await Photo.deleteMany({ album: album._id });
-    await album.remove();
+    await Album.deleteOne({ _id: album._id });
 
     res.json({ message: 'Album deleted successfully' });
   } catch (error) {

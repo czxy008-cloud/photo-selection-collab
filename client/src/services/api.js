@@ -44,26 +44,51 @@ export const albumAPI = {
   getEditingSummary: (id) => api.get(`/albums/${id}/editing-summary`),
 };
 
+const buildPhotoHeaders = (accessCode, password) => {
+  const headers = {};
+  if (accessCode) headers['X-Album-AccessCode'] = accessCode;
+  if (password) headers['X-Album-Password'] = password;
+  return headers;
+};
+
 export const photoAPI = {
-  updateStatus: (id, status, albumPassword) =>
+  updateStatus: (id, status, albumPassword, albumAccessCode) =>
     api.put(`/photos/${id}/status`, {
       status,
       albumPassword: albumPassword || undefined,
+      albumAccessCode: albumAccessCode || undefined,
+    }, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword)
     }),
-  batchUpdateStatus: (photoIds, status, albumPassword) =>
+  batchUpdateStatus: (photoIds, status, albumPassword, albumAccessCode) =>
     api.put('/photos/batch-status', {
       photoIds,
       status,
       albumPassword: albumPassword || undefined,
+      albumAccessCode: albumAccessCode || undefined,
+    }, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword)
     }),
-  getById: (id) => api.get(`/photos/${id}`),
+  getById: (id, albumAccessCode, albumPassword) =>
+    api.get(`/photos/${id}`, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword),
+    }),
   delete: (id) => api.delete(`/photos/${id}`),
 };
 
 export const commentAPI = {
-  create: (data) => api.post('/comments', data),
-  getByPhotoId: (photoId) => api.get(`/comments/photo/${photoId}`),
-  delete: (id) => api.delete(`/comments/${id}`),
+  create: (data, albumAccessCode, albumPassword) =>
+    api.post('/comments', data, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword)
+    }),
+  getByPhotoId: (photoId, albumAccessCode, albumPassword) =>
+    api.get(`/comments/photo/${photoId}`, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword),
+    }),
+  delete: (id, albumAccessCode, albumPassword) =>
+    api.delete(`/comments/${id}`, {
+      headers: buildPhotoHeaders(albumAccessCode, albumPassword),
+    }),
 };
 
 export default api;

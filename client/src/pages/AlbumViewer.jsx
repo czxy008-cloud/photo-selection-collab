@@ -41,7 +41,8 @@ function AlbumViewer() {
       setPhotos(response.data.photos || []);
       setTotalPhotos(response.data.pagination?.total || 0);
       setPage(1);
-      setHasMore(response.data.pagination ? response.data.pagination.pages > 1 : (response.data.photos?.length >= 50));
+      const pag = response.data.pagination;
+      setHasMore(pag ? pag.page < pag.pages : (response.data.photos?.length >= 50));
       setIsAuthenticated(true);
       setRequiresPassword(false);
       if (pwd) {
@@ -74,11 +75,17 @@ function AlbumViewer() {
         50
       );
       const newPhotos = response.data.photos;
-      if (newPhotos.length === 0 || photos.length + newPhotos.length >= totalPhotos) {
-        setHasMore(false);
-      }
+      const pag = response.data.pagination;
+      setPhotos((prev) => {
+        const combined = [...prev, ...newPhotos];
+        if (pag) {
+          setHasMore(pag.page < pag.pages && combined.length < pag.total);
+        } else {
+          setHasMore(newPhotos.length > 0 && combined.length < totalPhotos);
+        }
+        return combined;
+      });
       if (newPhotos.length > 0) {
-        setPhotos((prev) => [...prev, ...newPhotos]);
         setPage(nextPage);
       }
     } catch (error) {
@@ -89,7 +96,7 @@ function AlbumViewer() {
 
   const handleStatusChange = async (photoId, status) => {
     try {
-      const response = await photoAPI.updateStatus(photoId, status, savedPassword);
+      const response = await photoAPI.updateStatus(photoId, status, savedPassword, accessCode);
       setPhotos((prev) => prev.map((p) => (p._id === photoId ? response.data : p)));
       if (viewerPhoto && viewerPhoto._id === photoId) {
         setViewerPhoto(response.data);
@@ -106,7 +113,7 @@ function AlbumViewer() {
       return;
     }
     try {
-      const response = await photoAPI.batchUpdateStatus(selectedPhotos, status, savedPassword);
+      const response = await photoAPI.batchUpdateStatus(selectedPhotos, status, savedPassword, accessCode);
       setPhotos((prev) =>
         prev.map((p) => {
           const updated = response.data.photos.find((up) => up._id === p._id);
@@ -355,6 +362,7 @@ function AlbumViewer() {
           onStatusChange={handleStatusChange}
           clientName={album.clientName}
           albumPassword={savedPassword}
+          albumAccessCode={accessCode}
         />
       )}
     </div>
